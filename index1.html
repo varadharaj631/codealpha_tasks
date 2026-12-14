@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI FAQ Chatbot & Live NLP Inspector</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <!-- Font Awesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom Scrollbar for smooth aesthetics */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        .message-appear {
+            animation: fadeSlideUp 0.25s ease-out forwards;
+        }
+        @keyframes fadeSlideUp {
+            from {
+                opacity: 0;
+                transform: translateY(8px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 h-screen flex flex-col overflow-hidden selection:bg-indigo-100 selection:text-indigo-900">
+
+    <!-- Top Navigation Bar -->
+    <header class="bg-white border-b border-slate-200 px-4 sm:px-6 py-3.5 flex items-center justify-between shrink-0 z-10 shadow-sm">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 flex items-center justify-center text-white shadow-md shadow-indigo-200">
+                <i class="fa-solid fa-robot text-lg"></i>
+            </div>
+            <div>
+                <h1 class="font-bold text-slate-900 text-base sm:text-lg leading-tight flex items-center gap-2">
+                    SupportAI FAQ Bot
+                    <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        TF-IDF + Cosine Active
+                    </span>
+                </h1>
+                <p class="text-xs text-slate-500">Real-time NLP Tokenization & Similarity Engine</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2 sm:gap-3">
+            <button id="clearChatBtn" class="px-3 py-2 text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition flex items-center gap-1.5" title="Reset Conversation">
+                <i class="fa-solid fa-rotate-right"></i>
+                <span class="hidden sm:inline">Reset Chat</span>
+            </button>
+            <button id="toggleInspectorBtn" class="px-3.5 py-2 text-xs sm:text-sm font-medium bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200 rounded-xl transition flex items-center gap-2 shadow-sm">
+                <i class="fa-solid fa-microchip"></i>
+                <span>NLP Inspector</span>
+                <span id="inspectorBadge" class="w-2 h-2 rounded-full bg-indigo-600"></span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Workspace Layout -->
+    <main class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+
+        <!-- Left / Main Pane: Chat Interface -->
+        <section id="chatSection" class="flex-1 flex flex-col bg-slate-50/70 h-full min-w-0 transition-all duration-300">
+            
+            <!-- Chat Message History Container -->
+            <div id="chatMessages" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+                <!-- Initial Bot Greeting injected via JS -->
+            </div>
+
+            <!-- Suggested Quick Prompts Bar -->
+            <div class="px-4 sm:px-6 pt-2 pb-1 bg-white border-t border-slate-100">
+                <div class="flex items-center gap-2 overflow-x-auto pb-2 no-scrollbar">
+                    <span class="text-xs font-medium text-slate-400 shrink-0 flex items-center gap-1">
+                        <i class="fa-solid fa-wand-magic-sparkles text-indigo-400"></i> Try:
+                    </span>
+                    <button class="example-prompt shrink-0 text-xs bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 text-slate-700 border border-slate-200 rounded-full px-3 py-1.5 transition cursor-pointer">
+                        How long does delivery take?
+                    </button>
+                    <button class="example-prompt shrink-0 text-xs bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 text-slate-700 border border-slate-200 rounded-full px-3 py-1.5 transition cursor-pointer">
+                        Can I get a refund if I return an item?
+                    </button>
+                    <button class="example-prompt shrink-0 text-xs bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 text-slate-700 border border-slate-200 rounded-full px-3 py-1.5 transition cursor-pointer">
+                        I forgot my password, what do I do?
+                    </button>
+                    <button class="example-prompt shrink-0 text-xs bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 text-slate-700 border border-slate-200 rounded-full px-3 py-1.5 transition cursor-pointer">
+                        Do you ship outside the country?
+                    </button>
+                    <button class="example-prompt shrink-0 text-xs bg-slate-100 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 text-slate-700 border border-slate-200 rounded-full px-3 py-1.5 transition cursor-pointer">
+                        What cards or payments do you take?
+                    </button>
+                </div>
+            </div>
+
+            <!-- Chat Input Form -->
+            <div class="p-3 sm:p-4 bg-white border-t border-slate-200 shrink-0">
+                <form id="chatForm" class="max-w-4xl mx-auto flex items-center gap-2 sm:gap-3">
+                    <div class="relative flex-1">
+                        <input 
+                            type="text" 
+                            id="userInput" 
+                            placeholder="Ask a question about shipping, returns, tracking, payments..." 
+                            autocomplete="off"
+                            class="w-full pl-4 pr-10 py-3 bg-slate-100 border border-slate-200 focus:bg-white focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 rounded-xl text-sm text-slate-800 placeholder-slate-400 outline-none transition"
+                        >
+                    </div>
+                    <button 
+                        type="submit" 
+                        class="px-5 py-3 bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white font-medium text-sm rounded-xl shadow-sm shadow-indigo-200 transition flex items-center gap-2 shrink-0 cursor-pointer"
+                    >
+                        <span>Send</span>
+                        <i class="fa-solid fa-paper-plane text-xs"></i>
+                    </button>
+                </form>
+            </div>
+        </section>
+
+        <!-- Right / Drawer Pane: Live NLP Inspector & Knowledge Base -->
+        <aside id="inspectorPanel" class="w-full lg:w-[460px] xl:w-[500px] bg-white border-t lg:border-t-0 lg:border-l border-slate-200 flex flex-col h-[55vh] lg:h-full shrink-0 shadow-xl lg:shadow-none z-20 transition-all duration-300">
+            
+            <!-- Inspector Tabs Header -->
+            <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-1 bg-slate-200/70 p-1 rounded-xl">
+                    <button id="tabDebugBtn" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-indigo-700 shadow-sm transition cursor-pointer">
+                        <i class="fa-solid fa-magnifying-glass-chart mr-1"></i> NLP Pipeline
+                    </button>
+                    <button id="tabKbBtn" class="px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer">
+                        <i class="fa-solid fa-database mr-1"></i> Knowledge Base (<span id="kbCountBadge">7</span>)
+                    </button>
+                </div>
+                <button id="closeInspectorMobile" class="lg:hidden p-1.5 text-slate-400 hover:text-slate-700 rounded-lg">
+                    <i class="fa-solid fa-xmark text-base"></i>
+                </button>
+            </div>
+
+            <!-- TAB 1: Live NLP Pipeline & Cosine Similarity Inspector -->
+            <div id="debugTabContent" class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+                
+                <!-- Threshold Configuration Banner -->
+                <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex items-center justify-between gap-3">
+                    <div>
+                        <label for="thresholdSlider" class="text-xs font-semibold text-slate-700 block">
+                            Confidence Threshold: <span id="thresholdValue" class="text-indigo-600 font-mono">0.25</span>
+                        </label>
+                        <p class="text-[11px] text-slate-500">Minimum cosine similarity required to match an FAQ</p>
+                    </div>
+                    <input id="thresholdSlider" type="range" min="0.05" max="0.80" step="0.05" value="0.25" class="w-28 accent-indigo-600 cursor-pointer">
+                </div>
+
+                <!-- Step-by-Step Preprocessing Breakdown -->
+                <div class="space-y-3">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                        <i class="fa-solid fa-filter text-indigo-500"></i> 1. Text Preprocessing Pipeline
+                    </h3>
+                    
+                    <div class="bg-slate-900 text-slate-100 rounded-xl p-4 font-mono text-xs space-y-3 shadow-inner">
+                        <div>
+                            <span class="text-slate-400 block text-[10px] uppercase mb-1">Raw User Query:</span>
+                            <div id="debugRawQuery" class="text-amber-300 break-words">"How long does delivery take?"</div>
+                        </div>
+                        <div class="border-t border-slate-800 pt-2.5">
+                            <span class="text-slate-400 block text-[10px] uppercase mb-1">Lowercase & Punctuation Removed:</span>
+                            <div id="debugNormalized" class="text-sky-300 break-words">how long does delivery take</div>
+                        </div>
+                        <div class="border-t border-slate-800 pt-2.5">
+                            <span class="text-slate-400 block text-[10px] uppercase mb-1">Tokenization & Stopword Filtering:</span>
+                            <div id="debugTokens" class="flex flex-wrap gap-1.5 mt-1">
+                                <!-- Tokens injected here -->
+                            </div>
+                        </div>
+                        <div class="border-t border-slate-800 pt-2.5">
+                            <span class="text-slate-400 block text-[10px] uppercase mb-1">Lemmatized / Root Terms (TF-IDF Input):</span>
+                            <div id="debugLemmas" class="flex flex-wrap gap-1.5 mt-1">
+                                <!-- Lemmas injected here -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Cosine Similarity Ranking Across All FAQs -->
+                <div class="space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                            <i class="fa-solid fa-ranking-star text-indigo-500"></i> 2. TF-IDF Cosine Similarity Scores
+                        </h3>
+                        <span class="text-[11px] text-slate-400 font-mono">0.00 → 1.00</span>
+                    </div>
+
+                    <div id="similarityScoresList" class="space-y-2.5">
+                        <!-- Ranked FAQ similarity cards injected here -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 2: Knowledge Base Manager (View & Add FAQs Dynamically) -->
+            <div id="kbTabContent" class="hidden flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
+                
+                <!-- Add New FAQ Form -->
+                <form id="addFaqForm" class="bg-indigo-50/70 border border-indigo-100 rounded-xl p-4 space-y-3">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-indigo-900 flex items-center gap-1.5">
+                        <i class="fa-solid fa-circle-plus text-indigo-600"></i> Train Bot with New FAQ
+                    </h3>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-700 mb-1">Question</label>
+                        <input type="text" id="newFaqQuestion" required placeholder="e.g., Do you offer gift wrapping?" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-700 mb-1">Answer</label>
+                        <textarea id="newFaqAnswer" required rows="2" placeholder="e.g., Yes! You can select complimentary gift wrapping at checkout." class="w-full px-3 py-2 bg-white border border-slate-200 rounded-lg text-xs focus:border-indigo-500 focus:ring-2 focus:ring-indigo-200 outline-none resize-none"></textarea>
+                    </div>
+                    <div class="flex items-center justify-between pt-1">
+                        <span id="kbStatusMsg" class="text-xs text-emerald-600 font-medium hidden">
+                            <i class="fa-solid fa-check"></i> Added & Re-indexed!
+                        </span>
+                        <button type="submit" class="ml-auto px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium rounded-lg shadow-sm transition cursor-pointer">
+                            Add & Recompute TF-IDF
+                        </button>
+                    </div>
+                </form>
+
+                <!-- Existing Knowledge Base List -->
+                <div class="space-y-2.5">
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">
+                        Active Knowledge Base Entries
+                    </h3>
+                    <div id="kbEntriesList" class="space-y-2.5">
+                        <!-- FAQ items injected here -->
+                    </div>
+                </div>
+            </div>
+
+        </aside>
+    </main>
+
+    <!-- Core NLP Engine & UI Logic -->
+    <script>
+        /**
+         * ============================================================================
+         * 1. KNOWLEDGE BASE (Matches the exact Python FAQ dataset)
+         * ============================================================================
+         */
+        let faqData = [
+            {
+                id: 1,
+                category: "Shipping",
+                question: "What are your shipping hours and delivery times?",
+                answer: "We process orders Monday through Friday. Standard shipping takes 3-5 business days, while express shipping takes 1-2 business days."
+            },
+            {
+                id: 2,
+                category: "Tracking",
+                question: "How can I track my order?",
+                answer: "Once your order ships, you will receive an email with a tracking link. You can also track it in the 'My Orders' section of your account."
+            },
+            {
+                id: 3,
+                category: "Returns",
+                question: "What is your return and refund policy?",
+                answer: "You can return any unused item within 30 days of delivery for a full refund. Refunds are processed within 5-7 business days after we receive the item."
+            },
+            {
+                id: 4,
+                category: "International",
+                question: "Do you offer international shipping?",
+                answer: "Yes, we ship to over 50 countries worldwide. International shipping rates and delivery times are calculated at checkout."
+            },
+            {
+                id: 5,
+                category: "Account",
+                question: "How do I reset my account password?",
+                answer: "Click 'Forgot Password' on the login page, enter your registered email address, and follow the instructions sent to your inbox."
+            },
+            {
+                id: 6,
+                category: "Payments",
+                question: "What payment methods do you accept?",
+                answer: "We accept all major credit/debit cards (Visa, MasterCard, Amex), PayPal, Apple Pay, and Google Pay."
+            },
+            {
+                id: 7,
+                category: "Support",
+                question: "How can I contact customer support?",
+                answer: "You can reach our support team 24/7 via email at support@example.com or by calling 1-800-555-0199."
+            }
+        ];
+
+        /**
+         * ============================================================================
+         * 2. NLP PREPROCESSING PIPELINE (NLTK-Equivalent in JavaScript)
+         *    - Lowercasing
+         *    - Punctuation removal
+         *    - Tokenization
+         *    - Stopword removal
+         *    - Lemmatization / Morphological Normalization
+         * ============================================================================
+         */
+        const STOP_WORDS = new Set([
+            "i", "me", "my", "myself", "we", "our", "ours", "ourselves", "you", "your", "yours",
+            "yourself", "yourselves", "he", "him", "his", "himself", "she", "her", "hers",
+            "herself", "it", "its", "itself", "they", "them", "their", "theirs", "themselves",
+            "what", "which", "who", "whom", "this", "that", "these", "those", "am", "is", "are",
+            "was", "were", "be", "been", "being", "have", "has", "had", "having", "do", "does",
+            "did", "doing", "a", "an", "the", "and", "but", "if", "or", "because", "as", "until",
+            "while", "of", "at", "by", "for", "with", "about", "against", "between", "into",
+            "through", "during", "before", "after", "above", "below", "to", "from", "up", "down",
+            "in", "out", "on", "off", "over", "under", "again", "further", "then", "once", "here",
+            "there", "when", "where", "why", "how", "all", "any", "both", "each", "few", "more",
+            "most", "other", "some", "such", "no", "nor", "not", "only", "own", "same", "so",
+            "than", "too", "very", "s", "t", "can", "will", "just", "don", "should", "now"
+        ]);
+
+        // Irregular & domain-specific lemma dictionary + suffix rules (mimics WordNetLemmatizer)
+        const LEMMA_DICT = {
+            "times": "time",
+            "hours": "hour",
+            "orders": "order",
+            "ordered": "order",
+            "ordering": "order",
+            "ships": "ship",
+            "shipped": "ship",
+            "shipping": "ship",
+            "delivery": "deliver",
+            "deliveries": "deliver",
+            "delivered": "deliver",
+            "delivering": "deliver",
+            "takes": "take",
+            "taking": "take",
+            "took": "take",
+            "taken": "take",
+            "tracking": "track",
+            "tracked": "track",
+            "tracks": "track",
+            "returns": "return",
+            "returned": "return",
+            "returning": "return",
+            "refunds": "refund",
+            "refunded": "refund",
+            "refunding": "refund",
+            "items": "item",
+            "policies": "policy",
+            "countries": "country",
+            "internationally": "international",
+            "passwords": "password",
+            "resetting": "reset",
+            "forgot": "forget",
+            "forgotten": "forget",
+            "accounts": "account",
+            "payments": "payment",
+            "paying": "pay",
+            "paid": "pay",
+            "pays": "pay",
+            "methods": "method",
+            "cards": "card",
+            "accepted": "accept",
+            "accepting": "accept",
+            "accepts": "accept",
+            "contacting": "contact",
+            "contacted": "contact",
+            "contacts": "contact",
+            "supporting": "support",
+            "days": "day",
+            "business": "business",
+            "outside": "international",
+            "abroad": "international",
+            "overseas": "international",
+            "worldwide": "international",
+            "cost": "rate",
+            "fee": "rate",
+            "fees": "rate",
+            "reach": "contact",
+            "help": "support",
+            "customer": "customer"
+        };
+
+        function lemmatizeWord(word) {
+            if (LEMMA_DICT[word]) return LEMMA_DICT[word];
+            if (word.length <= 3) return word;
+
+            // Basic English morphological lemmatization rules
+            if (word.endsWith("ies") && word.length > 4) {
+                return word.slice(0, -3) + "y";
+            }
+            if (word.endsWith("ing") && word.length > 5) {
+                let stem = word.slice(0, -3);
+                // Handle doubled consonant like "shipping" -> "ship"
+                if (stem.length > 2 && stem[stem.length - 1] === stem[stem.length - 2]) {
+                    stem = stem.slice(0, -1);
+                }
+                return LEMMA_DICT[stem] || stem;
+            }
+            if (word.endsWith("ed") && word.length > 4) {
+                let stem = word.slice(0, -2);
+                if (stem.length > 2 && stem[stem.length - 1] === stem[stem.length - 2]) {
+                    stem = stem.slice(0, -1);
+                }
+                return LEMMA_DICT[stem] || stem;
+            }
+            if (word.endsWith("s") && !word.endsWith("ss") && word.length > 3) {
+                return word.slice(0, -1);
+            }
+            return word;
+        }
+
+        function preprocessText(text) {
+            // 1. Lowercase
+            const lower = text.toLowerCase();
+            // 2. Remove punctuation
+            const noPunct = lower.replace(/[^\w\s]|_/g, " ").replace(/\s+/g, " ").trim();
+            // 3. Tokenize into words
+            const rawTokens = noPunct ? noPunct.split(" ") : [];
+            // 4. Filter stopwords & non-alphanumeric
+            const filteredTokens = rawTokens.filter(tok => !STOP_WORDS.has(tok) && /^[a-z0-9]+$/.test(tok));
+            // 5. Lemmatize
+            const lemmas = filteredTokens.map(tok => lemmatizeWord(tok));
+
+            return {
+                raw: text,
+                normalized: noPunct,
+                rawTokens,
+                filteredTokens,
+                lemmas
+            };
+        }
+
+        /**
+         * ============================================================================
+         * 3. TF-IDF VECTORIZER & COSINE SIMILARITY ENGINE
+         * ============================================================================
+         */
+        class TfidfMatcher {
+            constructor() {
+                this.vocabulary = [];
+                this.idf = {};
+                this.docVectors = [];
+            }
+
+            fit(faqList) {
+                const tokenizedDocs = faqList.map(faq => preprocessText(faq.question).lemmas);
+                const N = tokenizedDocs.length;
+                const vocabSet = new Set();
+                const docFreq = {};
+
+                tokenizedDocs.forEach(tokens => {
+                    const uniqueTerms = new Set(tokens);
+                    uniqueTerms.forEach(term => {
+                        vocabSet.add(term);
+                        docFreq[term] = (docFreq[term] || 0) + 1;
+                    });
+                });
+
+                this.vocabulary = Array.from(vocabSet);
+                this.idf = {};
+
+                // Smooth IDF formula (matches scikit-learn TfidfVectorizer default smooth_idf=True)
+                this.vocabulary.forEach(term => {
+                    const df = docFreq[term] || 0;
+                    this.idf[term] = Math.log((1 + N) / (1 + df)) + 1;
+                });
+
+                // Compute L2-normalized TF-IDF vector for each FAQ document
+                this.docVectors = tokenizedDocs.map(tokens => this.vectorizeTokens(tokens));
+            }
+
+            vectorizeTokens(tokens) {
+                const termCounts = {};
+                tokens.forEach(t => {
+                    termCounts[t] = (termCounts[t] || 0) + 1;
+                });
+
+                const vec = new Float64Array(this.vocabulary.length);
+                let normSq = 0;
+
+                this.vocabulary.forEach((term, idx) => {
+                    const tf = termCounts[term] || 0;
+                    if (tf > 0) {
+                        const tfidf = tf * (this.idf[term] || 0);
+                        vec[idx] = tfidf;
+                        normSq += tfidf * tfidf;
+                    }
+                });
+
+                // L2 Normalization
+                const norm = Math.sqrt(normSq);
+                if (norm > 0) {
+                    for (let i = 0; i < vec.length; i++) {
+                        vec[i] /= norm;
+                    }
+                }
+                return vec;
+            }
+
+            cosineSimilarity(vecA, vecB) {
+                // Since vectors are L2-normalized, dot product equals cosine similarity
+                let dot = 0;
+                for (let i = 0; i < vecA.length; i++) {
+                    dot += vecA[i] * vecB[i];
+                }
+                return Math.min(1, Math.max(0, dot));
+            }
+
+            query(userText, faqList) {
+                const prep = preprocessText(userText);
+                if (prep.lemmas.length === 0) {
+                    return {
+                        prep,
+                        isEmpty: true,
+                        results: faqList.map(faq => ({ faq, score: 0 })),
+                        bestMatch: null
+                    };
+                }
+
+                const queryVec = this.vectorizeTokens(prep.lemmas);
+                const scoredResults = faqList.map((faq, idx) => ({
+                    faq,
+                    score: this.cosineSimilarity(queryVec, this.docVectors[idx])
+                }));
+
+                // Sort descending by similarity score
+                scoredResults.sort((a, b) => b.score - a.score);
+
+                return {
+                    prep,
+                    isEmpty: false,
+                    results: scoredResults,
+                    bestMatch: scoredResults[0] || null
+                };
+            }
+        }
+
+        // Initialize Matcher
+        const matcher = new TfidfMatcher();
+        matcher.fit(faqData);
+
+        /**
+         * ============================================================================
+         * 4. UI CONTROLLER & STATE MANAGEMENT
+         * ============================================================================
+         */
+        let confidenceThreshold = 0.25;
+        let lastQueryAnalysis = null;
+
+        // DOM Elements
+        const chatMessages = document.getElementById('chatMessages');
+        const chatForm = document.getElementById('chatForm');
+        const userInput = document.getElementById('userInput');
+        const clearChatBtn = document.getElementById('clearChatBtn');
+        const toggleInspectorBtn = document.getElementById('toggleInspectorBtn');
+        const inspectorPanel = document.getElementById('inspectorPanel');
+        const closeInspectorMobile = document.getElementById('closeInspectorMobile');
+
+        // Inspector DOM Elements
+        const tabDebugBtn = document.getElementById('tabDebugBtn');
+        const tabKbBtn = document.getElementById('tabKbBtn');
+        const debugTabContent = document.getElementById('debugTabContent');
+        const kbTabContent = document.getElementById('kbTabContent');
+        const thresholdSlider = document.getElementById('thresholdSlider');
+        const thresholdValue = document.getElementById('thresholdValue');
+        const debugRawQuery = document.getElementById('debugRawQuery');
+        const debugNormalized = document.getElementById('debugNormalized');
+        const debugTokens = document.getElementById('debugTokens');
+        const debugLemmas = document.getElementById('debugLemmas');
+        const similarityScoresList = document.getElementById('similarityScoresList');
+
+        // Knowledge Base DOM Elements
+        const addFaqForm = document.getElementById('addFaqForm');
+        const newFaqQuestion = document.getElementById('newFaqQuestion');
+        const newFaqAnswer = document.getElementById('newFaqAnswer');
+        const kbEntriesList = document.getElementById('kbEntriesList');
+        const kbCountBadge = document.getElementById('kbCountBadge');
+        const kbStatusMsg = document.getElementById('kbStatusMsg');
+
+        // Format current time
+        function getTimeString() {
+            return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        }
+
+        // Render a Chat Message Bubble
+        function appendMessage({ sender, text, score = null, matchedQuestion = null, isFallback = false }) {
+            const wrapper = document.createElement('div');
+            wrapper.className = `flex items-start gap-3 message-appear ${sender === 'user' ? 'flex-row-reverse' : ''}`;
+
+            if (sender === 'user') {
+                wrapper.innerHTML = `
+                    <div class="w-8 h-8 rounded-full bg-slate-800 text-white flex items-center justify-center shrink-0 text-xs font-semibold shadow-sm mt-0.5">
+                        You
+                    </div>
+                    <div class="max-w-[82%] sm:max-w-[75%] flex flex-col items-end">
+                        <div class="bg-indigo-600 text-white px-4 py-3 rounded-2xl rounded-tr-sm shadow-sm text-sm leading-relaxed">
+                            ${escapeHtml(text)}
+                        </div>
+                        <span class="text-[11px] text-slate-400 mt-1 px-1">${getTimeString()}</span>
+                    </div>
+                `;
+            } else {
+                // Determine badge styling based on confidence score
+                let badgeHtml = '';
+                if (score !== null) {
+                    const pct = Math.round(score * 100);
+                    if (isFallback) {
+                        badgeHtml = `
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-50 text-amber-700 border border-amber-200">
+                                <i class="fa-solid fa-triangle-exclamation text-[10px]"></i> Low Match (${pct}%)
+                            </span>
+                        `;
+                    } else {
+                        const badgeColor = pct >= 60 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-sky-50 text-sky-700 border-sky-200';
+                        badgeHtml = `
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium ${badgeColor} border" title="Cosine Similarity Score">
+                                <i class="fa-solid fa-bullseye text-[10px]"></i> Cosine Match: ${pct}%
+                            </span>
+                        `;
+                    }
+                }
+
+                const matchedRefHtml = (!isFallback && matchedQuestion) ? `
+                    <div class="mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-start gap-1.5">
+                        <i class="fa-solid fa-link text-indigo-400 mt-0.5"></i>
+                        <span>Matched FAQ: <em class="text-slate-600">"${escapeHtml(matchedQuestion)}"</em></span>
+                    </div>
+                ` : '';
+
+                wrapper.innerHTML = `
+                    <div class="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shrink-0 text-xs shadow-sm mt-0.5">
+                        <i class="fa-solid fa-robot"></i>
+                    </div>
+                    <div class="max-w-[85%] sm:max-w-[78%] flex flex-col items-start">
+                        <div class="bg-white border border-slate-200 text-slate-800 px-4 py-3.5 rounded-2xl rounded-tl-sm shadow-sm text-sm leading-relaxed">
+                            <p>${escapeHtml(text)}</p>
+                            ${matchedRefHtml}
+                        </div>
+                        <div class="flex items-center gap-2 mt-1.5 px-1">
+                            <span class="text-[11px] text-slate-400">${getTimeString()}</span>
+                            ${badgeHtml}
+                        </div>
+                    </div>
+                `;
+            }
+
+            chatMessages.appendChild(wrapper);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        // Escape HTML to prevent XSS
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str;
+            return div.innerHTML;
+        }
+
+        // Update the Live NLP Inspector Panel
+        function updateInspectorUI(analysis) {
+            if (!analysis) return;
+            lastQueryAnalysis = analysis;
+
+            const { prep, results } = analysis;
+
+            debugRawQuery.textContent = `"${prep.raw}"`;
+            debugNormalized.textContent = prep.normalized || "(empty after punctuation removal)";
+
+            // Render filtered tokens
+            debugTokens.innerHTML = '';
+            if (prep.rawTokens.length === 0) {
+                debugTokens.innerHTML = '<span class="text-slate-500 italic">No tokens</span>';
+            } else {
+                prep.rawTokens.forEach(tok => {
+                    const isStop = STOP_WORDS.has(tok);
+                    const pill = document.createElement('span');
+                    pill.className = isStop
+                        ? 'px-2 py-0.5 rounded bg-slate-800 text-slate-500 line-through border border-slate-700'
+                        : 'px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-800';
+                    pill.textContent = tok;
+                    pill.title = isStop ? 'Stopword removed' : 'Kept token';
+                    debugTokens.appendChild(pill);
+                });
+            }
+
+            // Render lemmatized terms
+            debugLemmas.innerHTML = '';
+            if (prep.lemmas.length === 0) {
+                debugLemmas.innerHTML = '<span class="text-slate-500 italic">No valid terms left after stopword removal</span>';
+            } else {
+                prep.lemmas.forEach(lem => {
+                    const pill = document.createElement('span');
+                    pill.className = 'px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-800 font-semibold';
+                    pill.textContent = lem;
+                    debugLemmas.appendChild(pill);
+                });
+            }
+
+            // Render Cosine Similarity Bars for every FAQ
+            similarityScoresList.innerHTML = '';
+            results.forEach((item, index) => {
+                const score = item.score;
+                const pct = (score * 100).toFixed(1);
+                const isTop = index === 0 && score >= confidenceThreshold;
+                const passesThreshold = score >= confidenceThreshold;
+
+                const card = document.createElement('div');
+                card.className = `p-3 rounded-xl border transition ${
+                    isTop
+                        ? 'bg-emerald-50/60 border-emerald-300 shadow-sm'
+                        : 'bg-white border-slate-200'
+                }`;
+
+                const barColor = isTop
+                    ? 'bg-emerald-500'
+                    : passesThreshold
+                        ? 'bg-indigo-500'
+                        : 'bg-slate-300';
+
+                card.innerHTML = `
+                    <div class="flex items-start justify-between gap-2 mb-1.5">
+                        <p class="text-xs font-medium text-slate-800 leading-snug">
+                            ${isTop ? '<i class="fa-solid fa-circle-check text-emerald-600 mr-1"></i>' : ''}
+                            ${escapeHtml(item.faq.question)}
+                        </p>
+                        <span class="font-mono text-xs font-bold shrink-0 ${isTop ? 'text-emerald-700' : 'text-slate-600'}">
+                            ${score.toFixed(3)}
+                        </span>
+                    </div>
+                    <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                        <div class="h-full ${barColor} rounded-full transition-all duration-500" style="width: ${Math.max(2, pct)}%"></div>
+                    </div>
+                `;
+                similarityScoresList.appendChild(card);
+            });
+        }
+
+        // Render Knowledge Base List in Tab 2
+        function renderKnowledgeBaseList() {
+            kbCountBadge.textContent = faqData.length;
+            kbEntriesList.innerHTML = '';
+
+            faqData.forEach((faq, idx) => {
+                const item = document.createElement('div');
+                item.className = 'p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5 group relative';
+                item.innerHTML = `
+                    <div class="flex items-start justify-between gap-2">
+                        <span class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-indigo-100 text-indigo-700">
+                            ${escapeHtml(faq.category || 'Custom')}
+                        </span>
+                        ${faqData.length > 1 ? `
+                        <button data-id="${faq.id}" class="delete-faq-btn text-slate-400 hover:text-rose-600 text-xs transition p-1 cursor-pointer" title="Remove FAQ">
+                            <i class="fa-solid fa-trash-can"></i>
+                        </button>` : ''}
+                    </div>
+                    <p class="text-xs font-semibold text-slate-900">${escapeHtml(faq.question)}</p>
+                    <p class="text-xs text-slate-600 leading-relaxed">${escapeHtml(faq.answer)}</p>
+                `;
+                kbEntriesList.appendChild(item);
+            });
+
+            // Attach delete handlers
+            document.querySelectorAll('.delete-faq-btn').forEach(btn => {
+                btn.addEventListener('click', (e) => {
+                    const id = Number(e.currentTarget.getAttribute('data-id'));
+                    faqData = faqData.filter(f => f.id !== id);
+                    matcher.fit(faqData);
+                    renderKnowledgeBaseList();
+                    if (lastQueryAnalysis) {
+                        const reEvaluated = matcher.query(lastQueryAnalysis.prep.raw, faqData);
+                        updateInspectorUI(reEvaluated);
+                    }
+                });
+            });
+        }
+
+        // Process User Query & Respond
+        function handleUserQuery(queryText) {
+            const trimmed = queryText.trim();
+            if (!trimmed) return;
+
+            // 1. Display User Message
+            appendMessage({ sender: 'user', text: trimmed });
+            userInput.value = '';
+
+            // 2. Run NLP Pipeline & Cosine Similarity
+            const analysis = matcher.query(trimmed, faqData);
+            updateInspectorUI(analysis);
+
+            // 3. Simulate brief natural typing delay
+            setTimeout(() => {
+                if (analysis.isEmpty) {
+                    appendMessage({
+                        sender: 'bot',
+                        text: "Hello! How can I help you today? Feel free to ask about shipping, returns, payments, or account issues.",
+                        score: null
+                    });
+                    return;
+                }
+
+                const best = analysis.bestMatch;
+                if (!best || best.score < confidenceThreshold) {
+                    appendMessage({
+                        sender: 'bot',
+                        text: "I'm sorry, I couldn't find an exact answer to that. Could you rephrase your question, or contact support@example.com for further help?",
+                        score: best ? best.score : 0,
+                        isFallback: true
+                    });
+                } else {
+                    appendMessage({
+                        sender: 'bot',
+                        text: best.faq.answer,
+                        score: best.score,
+                        matchedQuestion: best.faq.question,
+                        isFallback: false
+                    });
+                }
+            }, 220);
+        }
+
+        // Initialize Chat with Greeting & Initial Inspector Preview
+        function initApp() {
+            chatMessages.innerHTML = '';
+            appendMessage({
+                sender: 'bot',
+                text: "Hi there! I'm your Customer Support FAQ Chatbot. Ask me anything about shipping, tracking, returns, payments, or your account!"
+            });
+
+            // Pre-populate NLP Inspector with a sample analysis so it's immediately informative
+            const initialDemoAnalysis = matcher.query("How long does delivery take?", faqData);
+            updateInspectorUI(initialDemoAnalysis);
+            renderKnowledgeBaseList();
+        }
+
+        /**
+         * ============================================================================
+         * 5. EVENT LISTENERS
+         * ============================================================================
+         */
+        chatForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            handleUserQuery(userInput.value);
+        });
+
+        // Quick example prompt buttons
+        document.querySelectorAll('.example-prompt').forEach(btn => {
+            btn.addEventListener('click', () => {
+                handleUserQuery(btn.textContent.trim());
+            });
+        });
+
+        // Reset Chat button
+        clearChatBtn.addEventListener('click', () => {
+            initApp();
+        });
+
+        // Toggle Inspector Drawer
+        toggleInspectorBtn.addEventListener('click', () => {
+            inspectorPanel.classList.toggle('hidden');
+        });
+
+        closeInspectorMobile.addEventListener('click', () => {
+            inspectorPanel.classList.add('hidden');
+        });
+
+        // Inspector Tabs Switching
+        tabDebugBtn.addEventListener('click', () => {
+            tabDebugBtn.className = "px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-indigo-700 shadow-sm transition cursor-pointer";
+            tabKbBtn.className = "px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer";
+            debugTabContent.classList.remove('hidden');
+            kbTabContent.classList.add('hidden');
+        });
+
+        tabKbBtn.addEventListener('click', () => {
+            tabKbBtn.className = "px-3 py-1.5 text-xs font-semibold rounded-lg bg-white text-indigo-700 shadow-sm transition cursor-pointer";
+            tabDebugBtn.className = "px-3 py-1.5 text-xs font-semibold rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer";
+            kbTabContent.classList.remove('hidden');
+            debugTabContent.classList.add('hidden');
+        });
+
+        // Confidence Threshold Slider
+        thresholdSlider.addEventListener('input', (e) => {
+            confidenceThreshold = parseFloat(e.target.value);
+            thresholdValue.textContent = confidenceThreshold.toFixed(2);
+            if (lastQueryAnalysis) {
+                updateInspectorUI(lastQueryAnalysis);
+            }
+        });
+
+        // Add New FAQ Dynamically
+        addFaqForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const q = newFaqQuestion.value.trim();
+            const a = newFaqAnswer.value.trim();
+            if (!q || !a) return;
+
+            faqData.push({
+                id: Date.now(),
+                category: "Custom",
+                question: q,
+                answer: a
+            });
+
+            // Re-fit TF-IDF vectorizer with the updated knowledge base
+            matcher.fit(faqData);
+            renderKnowledgeBaseList();
+
+            // Re-score the latest query against the new knowledge base
+            if (lastQueryAnalysis) {
+                const updatedAnalysis = matcher.query(lastQueryAnalysis.prep.raw, faqData);
+                updateInspectorUI(updatedAnalysis);
+            }
+
+            newFaqQuestion.value = '';
+            newFaqAnswer.value = '';
+
+            kbStatusMsg.classList.remove('hidden');
+            setTimeout(() => kbStatusMsg.classList.add('hidden'), 2500);
+        });
+
+        // Start application on load
+        window.addEventListener('DOMContentLoaded', initApp);
+    </script>
+</body>
+</html>

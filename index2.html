@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VisionTrack AI — Real-Time Object Detection & SORT Multi-Object Tracker</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- TensorFlow.js & Pre-trained COCO-SSD Model -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+    <!-- Google Fonts & Font Awesome -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #0f172a; }
+        ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #475569; }
+        
+        /* Subtle grid background for CV viewport */
+        .cv-viewport-bg {
+            background-color: #090d16;
+            background-image: radial-gradient(#1e293b 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 h-screen flex flex-col overflow-hidden select-none">
+
+    <!-- Top Navigation & Video Source Selector -->
+    <header class="bg-slate-900 border-b border-slate-800 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0 z-20">
+        <div class="flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center text-white shadow-lg shadow-cyan-500/20">
+                <i class="fa-solid fa-crosshairs text-base"></i>
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <h1 class="font-bold text-slate-100 text-sm sm:text-base tracking-tight">VisionTrack AI</h1>
+                    <span id="modelBadge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-mono bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                        <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                        SORT Engine Ready
+                    </span>
+                </div>
+                <p class="text-[11px] text-slate-400 hidden sm:block">Real-Time Object Detection + Kalman/IoU Multi-Object Tracking</p>
+            </div>
+        </div>
+
+        <!-- Source Switching Pills -->
+        <div class="flex items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+            <button id="btnSourceSim" class="source-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-cyan-600 text-white shadow-sm transition flex items-center gap-1.5 cursor-pointer">
+                <i class="fa-solid fa-road"></i>
+                <span>Traffic Sim</span>
+            </button>
+            <button id="btnSourceWebcam" class="source-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-100 transition flex items-center gap-1.5 cursor-pointer">
+                <i class="fa-solid fa-video"></i>
+                <span>Live Webcam</span>
+            </button>
+            <label for="videoUploadInput" id="btnSourceUpload" class="source-btn px-3 py-1.5 rounded-lg text-xs font-medium text-slate-400 hover:text-slate-100 transition flex items-center gap-1.5 cursor-pointer">
+                <i class="fa-solid fa-file-video"></i>
+                <span>Upload Video</span>
+                <input type="file" id="videoUploadInput" accept="video/mp4,video/webm,video/quicktime,video/*" class="hidden">
+            </label>
+        </div>
+
+        <!-- Reset Tracker Action -->
+        <div class="flex items-center gap-2">
+            <button id="btnResetTracker" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium transition flex items-center gap-1.5 cursor-pointer" title="Clear all Track IDs and trails">
+                <i class="fa-solid fa-rotate-left text-cyan-400"></i>
+                <span class="hidden md:inline">Reset IDs</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+        <!-- Center Viewport: Canvas & Controls -->
+        <section class="flex-1 flex flex-col min-w-0 h-full overflow-hidden">
+            
+            <!-- Top Telemetry Strip -->
+            <div class="bg-slate-900/70 border-b border-slate-800/80 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs font-mono shrink-0">
+                <div class="flex items-center gap-4 sm:gap-6">
+                    <div>
+                        <span class="text-slate-500">FPS:</span>
+                        <span id="statFps" class="text-emerald-400 font-semibold">60</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-500">INFERENCE:</span>
+                        <span id="statLatency" class="text-cyan-400 font-semibold">1.2 ms</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-500">ACTIVE TRACKS:</span>
+                        <span id="statActive" class="text-amber-400 font-semibold">0</span>
+                    </div>
+                    <div>
+                        <span class="text-slate-500">TOTAL UNIQUE IDs:</span>
+                        <span id="statTotalIds" class="text-purple-400 font-semibold">0</span>
+                    </div>
+                </div>
+
+                <!-- Simulation Quick Toolbar (Visible in Simulation Mode) -->
+                <div id="simControls" class="flex items-center gap-1.5">
+                    <button id="btnSpawnCar" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] transition cursor-pointer">
+                        + Car
+                    </button>
+                    <button id="btnSpawnPerson" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] transition cursor-pointer">
+                        + Person
+                    </button>
+                    <button id="btnTogglePlay" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 text-[11px] transition cursor-pointer">
+                        <i class="fa-solid fa-pause mr-1"></i>Pause
+                    </button>
+                </div>
+
+                <!-- Video Playback Controls (Visible when video file uploaded) -->
+                <div id="videoFileControls" class="hidden flex items-center gap-2">
+                    <button id="btnVideoPlayPause" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/30 text-[11px] transition cursor-pointer">
+                        <i class="fa-solid fa-pause mr-1"></i>Pause Video
+                    </button>
+                </div>
+            </div>
+
+            <!-- Interactive Canvas Container -->
+            <div id="canvasContainer" class="flex-1 relative cv-viewport-bg flex items-center justify-center p-2 sm:p-4 overflow-hidden">
+                <!-- Hidden HTML5 Video Element for Webcam / Uploaded Video -->
+                <video id="sourceVideo" playsinline muted loop class="hidden"></video>
+                <!-- Hidden Offscreen Canvas for Synthetic Scene Rendering -->
+                <canvas id="simSceneCanvas" class="hidden"></canvas>
+
+                <!-- Main Output Display Canvas -->
+                <canvas id="outputCanvas" class="max-w-full max-h-full rounded-xl shadow-2xl border border-slate-800 bg-slate-900 object-contain"></canvas>
+
+                <!-- TensorFlow Model Loading Overlay -->
+                <div id="loadingOverlay" class="hidden absolute inset-0 bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center z-30 p-6 text-center">
+                    <div class="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 mb-4">
+                        <i class="fa-solid fa-brain fa-bounce text-xl"></i>
+                    </div>
+                    <h3 class="text-base font-semibold text-white mb-1">Loading Pre-Trained COCO-SSD Neural Network</h3>
+                    <p id="loadingSubtext" class="text-xs text-slate-400 max-w-md mb-4">Downloading TensorFlow.js weights (80 object classes) for real-time browser inference...</p>
+                    <div class="w-64 h-2 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="loadingProgressBar" class="h-full bg-gradient-to-r from-cyan-500 to-blue-500 w-1/3 transition-all duration-500 rounded-full"></div>
+                    </div>
+                </div>
+
+                <!-- Error / Notification Toast Banner -->
+                <div id="statusToast" class="hidden absolute top-4 left-1/2 -translate-x-1/2 bg-rose-950/95 border border-rose-500/50 text-rose-200 px-4 py-2.5 rounded-xl shadow-xl text-xs flex items-center gap-2.5 z-30 max-w-md">
+                    <i class="fa-solid fa-circle-exclamation text-rose-400 text-sm"></i>
+                    <span id="statusToastText">Error message</span>
+                    <button id="closeToastBtn" class="ml-2 text-rose-400 hover:text-white cursor-pointer">
+                        <i class="fa-solid fa-xmark"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Bottom Visualization & Filter Bar -->
+            <div class="bg-slate-900 border-t border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <!-- Overlay Toggles -->
+                <div class="flex flex-wrap items-center gap-3 text-xs">
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-300 hover:text-white">
+                        <input type="checkbox" id="toggleBoxes" checked class="rounded bg-slate-800 border-slate-700 text-cyan-500 focus:ring-0">
+                        <span>Bounding Boxes</span>
+                    </label>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-300 hover:text-white">
+                        <input type="checkbox" id="toggleTrails" checked class="rounded bg-slate-800 border-slate-700 text-cyan-500 focus:ring-0">
+                        <span>Motion Trails</span>
+                    </label>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-300 hover:text-white">
+                        <input type="checkbox" id="toggleVectors" checked class="rounded bg-slate-800 border-slate-700 text-cyan-500 focus:ring-0">
+                        <span>Kalman Velocity</span>
+                    </label>
+                    <label class="inline-flex items-center gap-1.5 cursor-pointer text-slate-300 hover:text-white">
+                        <input type="checkbox" id="toggleCentroids" checked class="rounded bg-slate-800 border-slate-700 text-cyan-500 focus:ring-0">
+                        <span>Centroids</span>
+                    </label>
+                </div>
+
+                <!-- Class Filter Pills -->
+                <div class="flex items-center gap-1.5 text-xs overflow-x-auto">
+                    <span class="text-slate-500 text-[11px] mr-1">Filter:</span>
+                    <button data-filter="all" class="class-filter-btn px-2.5 py-1 rounded-lg bg-cyan-600 text-white font-medium transition cursor-pointer">All</button>
+                    <button data-filter="person" class="class-filter-btn px-2.5 py-1 rounded-lg bg-slate-800 text-slate-400 hover:text-white transition cursor-pointer">Person</button>
+                    <button data-filter="vehicle" class="class-filter-btn px-2.5 py-1 rounded-lg bg-slate-800 text-slate-400 hover:text-white transition cursor-pointer">Vehicles</button>
+                    <button data-filter="electronics" class="class-filter-btn px-2.5 py-1 rounded-lg bg-slate-800 text-slate-400 hover:text-white transition cursor-pointer">Tech / Objects</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Right Sidebar: Tracker Hyperparameters & Active Tracked Objects -->
+        <aside class="w-full lg:w-80 xl:w-96 bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-800 flex flex-col h-[38vh] lg:h-full shrink-0">
+            
+            <!-- Detector & SORT Hyperparameters -->
+            <div class="p-4 border-b border-slate-800 space-y-3.5 shrink-0">
+                <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
+                    <i class="fa-solid fa-sliders text-cyan-400"></i> Detection & SORT Parameters
+                </h2>
+
+                <!-- Confidence Threshold -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-300">Detection Confidence</span>
+                        <span id="confValDisplay" class="font-mono text-cyan-400 font-semibold">0.40</span>
+                    </div>
+                    <input type="range" id="confSlider" min="0.20" max="0.85" step="0.05" value="0.40" class="w-full accent-cyan-500 cursor-pointer h-1.5 bg-slate-800 rounded-lg">
+                </div>
+
+                <!-- IoU Threshold -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-300">SORT IoU Match Threshold</span>
+                        <span id="iouValDisplay" class="font-mono text-cyan-400 font-semibold">0.25</span>
+                    </div>
+                    <input type="range" id="iouSlider" min="0.10" max="0.70" step="0.05" value="0.25" class="w-full accent-cyan-500 cursor-pointer h-1.5 bg-slate-800 rounded-lg">
+                </div>
+
+                <!-- Max Age (Occlusion Persistence) -->
+                <div>
+                    <div class="flex justify-between text-xs mb-1">
+                        <span class="text-slate-300">Max Occlusion Age (Frames)</span>
+                        <span id="maxAgeDisplay" class="font-mono text-cyan-400 font-semibold">15</span>
+                    </div>
+                    <input type="range" id="maxAgeSlider" min="3" max="45" step="1" value="15" class="w-full accent-cyan-500 cursor-pointer h-1.5 bg-slate-800 rounded-lg">
+                </div>
+            </div>
+
+            <!-- Live Active Tracked Objects List -->
+            <div class="flex-1 flex flex-col min-h-0 p-4">
+                <div class="flex items-center justify-between mb-3 shrink-0">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-2">
+                        <i class="fa-solid fa-list-check text-emerald-400"></i> Live Tracked Registry
+                    </h2>
+                    <span id="registryCountBadge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-300">0 active</span>
+                </div>
+
+                <div id="activeTracksList" class="flex-1 overflow-y-auto space-y-2 pr-1">
+                    <!-- Track cards injected dynamically -->
+                    <div class="text-center py-8 text-xs text-slate-500">
+                        Initializing tracker...
+                    </div>
+                </div>
+            </div>
+        </aside>
+    </main>
+
+    <script>
+        /**
+         * ============================================================================
+         * 1. DETERMINISTIC COLOR PALETTE FOR PERSISTENT TRACK IDs
+         * ============================================================================
+         */
+        const TRACK_COLORS = [
+            "#06b6d4", "#10b981", "#f59e0b", "#ec4899", "#8b5cf6",
+            "#3b82f6", "#ef4444", "#14b8a6", "#f97316", "#a855f7",
+            "#84cc16", "#eab308", "#6366f1", "#f43f5e", "#22c55e"
+        ];
+
+        function getTrackColor(trackId) {
+            return TRACK_COLORS[(trackId - 1) % TRACK_COLORS.length];
+        }
+
+        /**
+         * ============================================================================
+         * 2. SORT (SIMPLE ONLINE AND REALTIME TRACKING) IMPLEMENTATION
+         *    - Constant-velocity Kalman-style bounding box state prediction
+         *    - Intersection-over-Union (IoU) similarity matrix
+         *    - Greedy bipartite matching + occlusion persistence (maxAge)
+         * ============================================================================
+         */
+        function computeIoU(boxA, boxB) {
+            // box format: [x, y, width, height]
+            const xA = Math.max(boxA[0], boxB[0]);
+            const yA = Math.max(boxA[1], boxB[1]);
+            const xB = Math.min(boxA[0] + boxA[2], boxB[0] + boxB[2]);
+            const yB = Math.min(boxA[1] + boxA[3], boxB[1] + boxB[3]);
+
+            const interWidth = Math.max(0, xB - xA);
+            const interHeight = Math.max(0, yB - yA);
+            const interArea = interWidth * interHeight;
+
+            if (interArea <= 0) return 0;
+
+            const areaA = boxA[2] * boxA[3];
+            const areaB = boxB[2] * boxB[3];
+            return interArea / (areaA + areaB - interArea);
+        }
+
+        class KalmanBoxTrack {
+            constructor(id, detection) {
+                this.id = id;
+                this.bbox = [...detection.bbox]; // [x, y, w, h]
+                this.class = detection.class;
+                this.score = detection.score;
+
+                // Velocity state [vx, vy, vw, vh] for linear motion prediction
+                this.vx = 0;
+                this.vy = 0;
+                this.vw = 0;
+                this.vh = 0;
+
+                this.age = 1;
+                this.hits = 1;
+                this.timeSinceUpdate = 0;
+                this.color = getTrackColor(id);
+
+                // Rolling 30-frame centroid history for motion trail rendering
+                this.history = [];
+                this.recordCentroid();
+            }
+
+            recordCentroid() {
+                const cx = this.bbox[0] + this.bbox[2] / 2;
+                const cy = this.bbox[1] + this.bbox[3] / 2;
+                this.history.push({ x: cx, y: cy });
+                if (this.history.length > 30) {
+                    this.history.shift();
+                }
+            }
+
+            // Predict next bounding box position using smoothed velocity
+            predict() {
+                this.bbox[0] += this.vx;
+                this.bbox[1] += this.vy;
+                this.bbox[2] = Math.max(10, this.bbox[2] + this.vw * 0.2);
+                this.bbox[3] = Math.max(10, this.bbox[3] + this.vh * 0.2);
+                this.age += 1;
+                this.timeSinceUpdate += 1;
+                return this.bbox;
+            }
+
+            // Update track state with matched detection measurement
+            update(detection) {
+                const alpha = 0.65; // Kalman gain approximation for velocity smoothing
+                const measuredVx = detection.bbox[0] - this.bbox[0];
+                const measuredVy = detection.bbox[1] - this.bbox[1];
+                const measuredVw = detection.bbox[2] - this.bbox[2];
+                const measuredVh = detection.bbox[3] - this.bbox[3];
+
+                this.vx = alpha * measuredVx + (1 - alpha) * this.vx;
+                this.vy = alpha * measuredVy + (1 - alpha) * this.vy;
+                this.vw = alpha * measuredVw + (1 - alpha) * this.vw;
+                this.vh = alpha * measuredVh + (1 - alpha) * this.vh;
+
+                this.bbox = [...detection.bbox];
+                this.class = detection.class;
+                this.score = detection.score;
+                this.hits += 1;
+                this.timeSinceUpdate = 0;
+                this.recordCentroid();
+            }
+        }
+
+        class SORTTracker {
+            constructor() {
+                this.tracks = [];
+                this.nextId = 1;
+                this.iouThreshold = 0.25;
+                this.maxAge = 15;
+                this.minHits = 2;
+            }
+
+            reset() {
+                this.tracks = [];
+                this.nextId = 1;
+            }
+
+            update(detections) {
+                // Step 1: Predict new locations for all existing tracks
+                this.tracks.forEach(track => track.predict());
+
+                // Step 2: Build IoU association pairs between active tracks and detections
+                const pairs = [];
+                for (let t = 0; t < this.tracks.length; t++) {
+                    for (let d = 0; d < detections.length; d++) {
+                        // Prefer matching same class or compatible vehicle classes
+                        const iou = computeIoU(this.tracks[t].bbox, detections[d].bbox);
+                        if (iou >= this.iouThreshold) {
+                            pairs.push({ trackIdx: t, detIdx: d, iou });
+                        }
+                    }
+                }
+
+                // Sort pairs by highest IoU first (optimal assignment approximation)
+                pairs.sort((a, b) => b.iou - a.iou);
+
+                const matchedTracks = new Set();
+                const matchedDets = new Set();
+
+                for (const pair of pairs) {
+                    if (!matchedTracks.has(pair.trackIdx) && !matchedDets.has(pair.detIdx)) {
+                        this.tracks[pair.trackIdx].update(detections[pair.detIdx]);
+                        matchedTracks.add(pair.trackIdx);
+                        matchedDets.add(pair.detIdx);
+                    }
+                }
+
+                // Step 3: Spawn new tracks for unmatched detections
+                for (let d = 0; d < detections.length; d++) {
+                    if (!matchedDets.has(d)) {
+                        const newTrack = new KalmanBoxTrack(this.nextId++, detections[d]);
+                        this.tracks.push(newTrack);
+                    }
+                }
+
+                // Step 4: Prune tracks that exceeded maxAge without updates
+                this.tracks = this.tracks.filter(track => track.timeSinceUpdate <= this.maxAge);
+
+                // Return confirmed tracks (or newly created tracks on frame 1)
+                return this.tracks.filter(t => t.hits >= this.minHits || t.age <= 2);
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 3. SYNTHETIC TRAFFIC & PEDESTRIAN SIMULATION ENGINE
+         *    Allows immediate testing of detection, occlusions, and SORT tracking
+         *    without requiring a camera or external video file.
+         * ============================================================================
+         */
+        class TrafficSimulation {
+            constructor(width, height) {
+                this.width = width;
+                this.height = height;
+                this.entities = [];
+                this.paused = false;
+                this.initDefaultEntities();
+            }
+
+            initDefaultEntities() {
+                this.entities = [];
+                // Spawn initial vehicles and pedestrians moving across lanes & crosswalk
+                this.spawnEntity('car', 80, 175, 2.4, 0);
+                this.spawnEntity('truck', 420, 170, 1.7, 0);
+                this.spawnEntity('car', 720, 255, -2.8, 0);
+                this.spawnEntity('bicycle', 240, 265, -1.9, 0);
+                this.spawnEntity('person', 360, 60, 0.2, 1.15);
+                this.spawnEntity('person', 540, 390, -0.15, -1.05);
+            }
+
+            spawnEntity(type, x = null, y = null, vx = null, vy = null) {
+                const configs = {
+                    car: { w: 96, h: 46, color: '#38bdf8', accent: '#0284c7', label: 'car' },
+                    truck: { w: 132, h: 54, color: '#fbbf24', accent: '#d97706', label: 'truck' },
+                    bicycle: { w: 54, h: 32, color: '#34d399', accent: '#059669', label: 'bicycle' },
+                    person: { w: 28, h: 52, color: '#f472b6', accent: '#db2777', label: 'person' }
+                };
+                const cfg = configs[type] || configs.car;
+
+                if (x === null) {
+                    if (type === 'person') {
+                        x = 280 + Math.random() * 340;
+                        const goDown = Math.random() > 0.5;
+                        y = goDown ? -40 : this.height + 20;
+                        vx = (Math.random() - 0.5) * 0.4;
+                        vy = goDown ? (1.0 + Math.random() * 0.5) : -(1.0 + Math.random() * 0.5);
+                    } else {
+                        const lane1 = Math.random() > 0.5;
+                        x = lane1 ? -140 : this.width + 40;
+                        y = lane1 ? (168 + Math.random() * 14) : (248 + Math.random() * 14);
+                        vx = lane1 ? (2.0 + Math.random() * 1.4) : -(2.0 + Math.random() * 1.4);
+                        vy = 0;
+                    }
+                }
+
+                this.entities.push({
+                    type: cfg.label,
+                    x, y,
+                    w: cfg.w,
+                    h: cfg.h,
+                    vx, vy,
+                    color: cfg.color,
+                    accent: cfg.accent,
+                    phase: Math.random() * Math.PI * 2
+                });
+            }
+
+            step() {
+                if (this.paused) return;
+
+                for (const ent of this.entities) {
+                    ent.x += ent.vx;
+                    ent.y += ent.vy;
+                    ent.phase += 0.15;
+
+                    // Wrap entities smoothly around screen edges
+                    if (ent.vx > 0 && ent.x > this.width + 150) ent.x = -140;
+                    if (ent.vx < 0 && ent.x < -160) ent.x = this.width + 130;
+                    if (ent.vy > 0 && ent.y > this.height + 70) ent.y = -60;
+                    if (ent.vy < 0 && ent.y < -70) ent.y = this.height + 60;
+                }
+            }
+
+            renderAndDetect(ctx, confThreshold) {
+                // Draw realistic dark asphalt road & crosswalk environment
+                ctx.fillStyle = '#0f172a';
+                ctx.fillRect(0, 0, this.width, this.height);
+
+                // Sidewalks
+                ctx.fillStyle = '#1e293b';
+                ctx.fillRect(0, 0, this.width, 135);
+                ctx.fillRect(0, 325, this.width, this.height - 325);
+
+                // Road surface
+                ctx.fillStyle = '#111827';
+                ctx.fillRect(0, 135, this.width, 190);
+
+                // Pedestrian Crosswalk Stripes
+                ctx.fillStyle = 'rgba(226, 232, 240, 0.14)';
+                for (let y = 148; y < 315; y += 26) {
+                    ctx.fillRect(340, y, 75, 14);
+                    ctx.fillRect(510, y, 75, 14);
+                }
+
+                // Dashed Yellow Center Lane Divider
+                ctx.strokeStyle = 'rgba(250, 204, 21, 0.45)';
+                ctx.lineWidth = 3;
+                ctx.setLineDash([24, 18]);
+                ctx.beginPath();
+                ctx.moveTo(0, 230);
+                ctx.lineTo(this.width, 230);
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                // Draw entities & generate noisy simulated detector bounding boxes
+                const detections = [];
+
+                for (const ent of this.entities) {
+                    // Draw stylized vehicle or pedestrian sprite
+                    ctx.save();
+                    if (ent.type === 'person') {
+                        const bob = Math.sin(ent.phase) * 2;
+                        // Shadow
+                        ctx.fillStyle = 'rgba(0,0,0,0.35)';
+                        ctx.beginPath();
+                        ctx.ellipse(ent.x + ent.w / 2, ent.y + ent.h - 2, 11, 5, 0, 0, Math.PI * 2);
+                        ctx.fill();
+                        // Body
+                        ctx.fillStyle = ent.color;
+                        ctx.beginPath();
+                        ctx.roundRect(ent.x + 5, ent.y + 15 + bob, ent.w - 10, ent.h - 20, 6);
+                        ctx.fill();
+                        // Head
+                        ctx.fillStyle = '#fde68a';
+                        ctx.beginPath();
+                        ctx.arc(ent.x + ent.w / 2, ent.y + 9 + bob, 7, 0, Math.PI * 2);
+                        ctx.fill();
+                    } else {
+                        // Vehicle shadow
+                        ctx.fillStyle = 'rgba(0,0,0,0.4)';
+                        ctx.beginPath();
+                        ctx.roundRect(ent.x + 4, ent.y + 6, ent.w, ent.h, 10);
+                        ctx.fill();
+
+                        // Vehicle chassis
+                        ctx.fillStyle = ent.color;
+                        ctx.beginPath();
+                        ctx.roundRect(ent.x, ent.y, ent.w, ent.h, 8);
+                        ctx.fill();
+
+                        // Windshield / Cabin
+                        ctx.fillStyle = '#0f172a';
+                        const cabinOffset = ent.vx >= 0 ? ent.w * 0.55 : ent.w * 0.15;
+                        ctx.beginPath();
+                        ctx.roundRect(ent.x + cabinOffset, ent.y + 6, ent.w * 0.28, ent.h - 12, 4);
+                        ctx.fill();
+
+                        // Headlights
+                        ctx.fillStyle = '#fef08a';
+                        const lightX = ent.vx >= 0 ? ent.x + ent.w - 4 : ent.x;
+                        ctx.fillRect(lightX, ent.y + 6, 4, 8);
+                        ctx.fillRect(lightX, ent.y + ent.h - 14, 4, 8);
+                    }
+                    ctx.restore();
+
+                    // Only emit detections when inside visible frame
+                    if (ent.x + ent.w > 10 && ent.x < this.width - 10 && ent.y + ent.h > 10 && ent.y < this.height - 10) {
+                        // Simulate realistic detector jitter & confidence score
+                        const jitterX = (Math.random() - 0.5) * 3;
+                        const jitterY = (Math.random() - 0.5) * 3;
+                        const simScore = Math.min(0.99, Math.max(0.55, 0.88 + (Math.random() - 0.5) * 0.14));
+
+                        if (simScore >= confThreshold) {
+                            detections.push({
+                                bbox: [ent.x + jitterX, ent.y + jitterY, ent.w, ent.h],
+                                class: ent.type,
+                                score: simScore
+                            });
+                        }
+                    }
+                }
+
+                // Draw decorative overhead streetlight poles (creates brief realistic occlusions!)
+                ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+                ctx.fillRect(465, 130, 8, 200);
+
+                return detections;
+            }
+        }
+
+        /**
+         * ============================================================================
+         * 4. APPLICATION CONTROLLER & REAL-TIME RENDER PIPELINE
+         * ============================================================================
+         */
+        const outputCanvas = document.getElementById('outputCanvas');
+        const ctx = outputCanvas.getContext('2d');
+        const sourceVideo = document.getElementById('sourceVideo');
+
+        // Set default canvas resolution
+        outputCanvas.width = 900;
+        outputCanvas.height = 460;
+
+        // Core Instances
+        const tracker = new SORTTracker();
+        const simulation = new TrafficSimulation(outputCanvas.width, outputCanvas.height);
+        let cocoModel = null;
+        let currentMode = 'simulation'; // 'simulation' | 'webcam' | 'video'
+        let activeClassFilter = 'all';
+        let confidenceThreshold = 0.40;
+        let webcamStream = null;
+
+        // Telemetry state
+        let lastFrameTime = performance.now();
+        let fpsSmooth = 60;
+        let latestDetections = [];
+        let isInferencing = false;
+
+        // DOM References
+        const statFps = document.getElementById('statFps');
+        const statLatency = document.getElementById('statLatency');
+        const statActive = document.getElementById('statActive');
+        const statTotalIds = document.getElementById('statTotalIds');
+        const activeTracksList = document.getElementById('activeTracksList');
+        const registryCountBadge = document.getElementById('registryCountBadge');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+        const loadingProgressBar = document.getElementById('loadingProgressBar');
+        const statusToast = document.getElementById('statusToast');
+        const statusToastText = document.getElementById('statusToastText');
+
+        // Visualization Toggles
+        const toggleBoxes = document.getElementById('toggleBoxes');
+        const toggleTrails = document.getElementById('toggleTrails');
+        const toggleVectors = document.getElementById('toggleVectors');
+        const toggleCentroids = document.getElementById('toggleCentroids');
+
+        // Helper: Show Error Toast
+        function showToast(msg) {
+            statusToastText.textContent = msg;
+            statusToast.classList.remove('hidden');
+        }
+        document.getElementById('closeToastBtn').addEventListener('click', () => {
+            statusToast.classList.add('hidden');
+        });
+
+        // Helper: Load Pre-trained COCO-SSD Model on demand
+        async function ensureCocoModelLoaded() {
+            if (cocoModel) return cocoModel;
+            loadingOverlay.classList.remove('hidden');
+            loadingProgressBar.style.width = '45%';
+
+            try {
+                cocoModel = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+                loadingProgressBar.style.width = '100%';
+                setTimeout(() => {
+                    loadingOverlay.classList.add('hidden');
+                }, 300);
+                return cocoModel;
+            } catch (err) {
+                loadingOverlay.classList.add('hidden');
+                showToast("Failed to load COCO-SSD model. Check your internet connection.");
+                throw err;
+            }
+        }
+
+        // Class Category Filtering
+        const VEHICLE_CLASSES = new Set(['car', 'truck', 'bus', 'motorcycle', 'bicycle', 'train', 'airplane', 'boat']);
+        const TECH_CLASSES = new Set(['cell phone', 'laptop', 'keyboard', 'mouse', 'tv', 'remote', 'bottle', 'cup', 'book', 'backpack']);
+
+        function passesClassFilter(className) {
+            if (activeClassFilter === 'all') return true;
+            if (activeClassFilter === 'person') return className === 'person';
+            if (activeClassFilter === 'vehicle') return VEHICLE_CLASSES.has(className);
+            if (activeClassFilter === 'electronics') return TECH_CLASSES.has(className);
+            return true;
+        }
+
+        // Stop active webcam tracks cleanly
+        function stopWebcam() {
+            if (webcamStream) {
+                webcamStream.getTracks().forEach(t => t.stop());
+                webcamStream = null;
+            }
+        }
+
+        // Update UI Buttons for Mode Switching
+        function updateModeUI(mode) {
+            currentMode = mode;
+            tracker.reset();
+            latestDetections = [];
+
+            const btnSim = document.getElementById('btnSourceSim');
+            const btnCam = document.getElementById('btnSourceWebcam');
+            const btnUp = document.getElementById('btnSourceUpload');
+            const simControls = document.getElementById('simControls');
+            const videoControls = document.getElementById('videoFileControls');
+
+            [btnSim, btnCam, btnUp].forEach(el => {
+                el.classList.remove('bg-cyan-600', 'text-white', 'shadow-sm');
+                el.classList.add('text-slate-400');
+            });
+
+            simControls.classList.add('hidden');
+            videoControls.classList.add('hidden');
+
+            if (mode === 'simulation') {
+                btnSim.classList.add('bg-cyan-600', 'text-white', 'shadow-sm');
+                btnSim.classList.remove('text-slate-400');
+                simControls.classList.remove('hidden');
+                outputCanvas.width = 900;
+                outputCanvas.height = 460;
+            } else if (mode === 'webcam') {
+                btnCam.classList.add('bg-cyan-600', 'text-white', 'shadow-sm');
+                btnCam.classList.remove('text-slate-400');
+            } else if (mode === 'video') {
+                btnUp.classList.add('bg-cyan-600', 'text-white', 'shadow-sm');
+                btnUp.classList.remove('text-slate-400');
+                videoControls.classList.remove('hidden');
+            }
+        }
+
+        // Switch to Simulation Mode
+        document.getElementById('btnSourceSim').addEventListener('click', () => {
+            stopWebcam();
+            sourceVideo.pause();
+            updateModeUI('simulation');
+        });
+
+        // Switch to Live Webcam Mode
+        document.getElementById('btnSourceWebcam').addEventListener('click', async () => {
+            try {
+                await ensureCocoModelLoaded();
+                stopWebcam();
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'environment', width: { ideal: 960 }, height: { ideal: 540 } },
+                    audio: false
+                });
+                webcamStream = stream;
+                sourceVideo.srcObject = stream;
+                await sourceVideo.play();
+
+                outputCanvas.width = sourceVideo.videoWidth || 800;
+                outputCanvas.height = sourceVideo.videoHeight || 450;
+                updateModeUI('webcam');
+            } catch (err) {
+                showToast("Webcam access denied or unavailable. Switched back to Traffic Simulation.");
+                updateModeUI('simulation');
+            }
+        });
+
+        // Switch to Uploaded Video File Mode
+        document.getElementById('videoUploadInput').addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            try {
+                await ensureCocoModelLoaded();
+                stopWebcam();
+                sourceVideo.srcObject = null;
+                sourceVideo.src = URL.createObjectURL(file);
+                await sourceVideo.play();
+
+                outputCanvas.width = sourceVideo.videoWidth || 854;
+                outputCanvas.height = sourceVideo.videoHeight || 480;
+                updateModeUI('video');
+            } catch (err) {
+                showToast("Could not play the selected video file.");
+            }
+        });
+
+        // Run asynchronous COCO-SSD object detection on real video frames
+        async function runNeuralDetection() {
+            if (!cocoModel || isInferencing || sourceVideo.readyState < 2 || sourceVideo.paused) return;
+            isInferencing = true;
+            const t0 = performance.now();
+
+            try {
+                const predictions = await cocoModel.detect(sourceVideo, 20, confidenceThreshold);
+                const inferenceMs = performance.now() - t0;
+                statLatency.textContent = `${inferenceMs.toFixed(1)} ms`;
+
+                latestDetections = predictions
+                    .filter(p => passesClassFilter(p.class))
+                    .map(p => ({
+                        bbox: p.bbox,
+                        class: p.class,
+                        score: p.score
+                    }));
+            } catch (e) {
+                // Ignore transient frame read errors
+            } finally {
+                isInferencing = false;
+            }
+        }
+
+        // Render Bounding Boxes, Labels, Motion Trails & Velocity Vectors
+        function drawTrackerOverlays(activeTracks) {
+            for (const track of activeTracks) {
+                const [x, y, w, h] = track.bbox;
+                const color = track.color;
+                const isOccluded = track.timeSinceUpdate > 0;
+
+                ctx.save();
+
+                // 1. Draw Rolling Motion Trail
+                if (toggleTrails.checked && track.history.length > 1) {
+                    ctx.beginPath();
+                    ctx.moveTo(track.history[0].x, track.history[0].y);
+                    for (let i = 1; i < track.history.length; i++) {
+                        ctx.lineTo(track.history[i].x, track.history[i].y);
+                    }
+                    ctx.strokeStyle = color;
+                    ctx.lineWidth = 2.5;
+                    ctx.globalAlpha = 0.75;
+                    ctx.stroke();
+                    ctx.globalAlpha = 1.0;
+                }
+
+                // 2. Draw Bounding Box & Label Badge
+                if (toggleBoxes.checked) {
+                    ctx.strokeStyle = color;
+                    ctx.lineWidth = isOccluded ? 1.5 : 2.5;
+                    if (isOccluded) ctx.setLineDash([5, 5]); // Dashed box when predicting through occlusion
+
+                    ctx.strokeRect(x, y, w, h);
+                    ctx.setLineDash([]);
+
+                    // Subtle translucent box fill
+                    ctx.fillStyle = color + '18';
+                    ctx.fillRect(x, y, w, h);
+
+                    // Label text: ID:# | class | conf%
+                    const confPct = Math.round(track.score * 100);
+                    const statusSuffix = isOccluded ? ' (PRED)' : '';
+                    const label = `ID:${track.id} | ${track.class} ${confPct}%${statusSuffix}`;
+
+                    ctx.font = '600 12px "JetBrains Mono", monospace';
+                    const textMetrics = ctx.measureText(label);
+                    const padX = 6;
+                    const badgeH = 20;
+                    const badgeW = textMetrics.width + padX * 2;
+                    const badgeY = y - badgeH >= 0 ? y - badgeH : y;
+
+                    ctx.fillStyle = color;
+                    ctx.beginPath();
+                    ctx.roundRect(x, badgeY, badgeW, badgeH, [4, 4, 0, 0]);
+                    ctx.fill();
+
+                    ctx.fillStyle = '#090d16';
+                    ctx.fillText(label, x + padX, badgeY + 14);
+                }
+
+                const cx = x + w / 2;
+                const cy = y + h / 2;
+
+                // 3. Draw Kalman Predicted Velocity Vector Arrow
+                if (toggleVectors.checked) {
+                    const speed = Math.hypot(track.vx, track.vy);
+                    if (speed > 0.35) {
+                        const endX = cx + track.vx * 12;
+                        const endY = cy + track.vy * 12;
+                        ctx.strokeStyle = '#ffffff';
+                        ctx.lineWidth = 2;
+                        ctx.beginPath();
+                        ctx.moveTo(cx, cy);
+                        ctx.lineTo(endX, endY);
+                        ctx.stroke();
+
+                        ctx.fillStyle = '#ffffff';
+                        ctx.beginPath();
+                        ctx.arc(endX, endY, 3, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+
+                // 4. Draw Center Point Dot
+                if (toggleCentroids.checked) {
+                    ctx.fillStyle = color;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = '#090d16';
+                    ctx.lineWidth = 1.5;
+                    ctx.stroke();
+                }
+
+                ctx.restore();
+            }
+        }
+
+        // Update Sidebar Live Registry Cards (throttled for smooth DOM performance)
+        let lastUiSync = 0;
+        function syncSidebarRegistry(activeTracks, now) {
+            statActive.textContent = activeTracks.length;
+            statTotalIds.textContent = Math.max(0, tracker.nextId - 1);
+            registryCountBadge.textContent = `${activeTracks.length} active`;
+
+            if (now - lastUiSync < 140) return;
+            lastUiSync = now;
+
+            if (activeTracks.length === 0) {
+                activeTracksList.innerHTML = `
+                    <div class="text-center py-8 text-xs text-slate-500 border border-dashed border-slate-800 rounded-xl">
+                        No objects currently tracked.<br>Adjust confidence or spawn objects.
+                    </div>
+                `;
+                return;
+            }
+
+            activeTracksList.innerHTML = activeTracks.map(t => {
+                const confPct = Math.round(t.score * 100);
+                const [bx, by, bw, bh] = t.bbox.map(v => Math.round(v));
+                const isPred = t.timeSinceUpdate > 0;
+                return `
+                    <div class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <span class="px-2 py-1 rounded-lg font-mono text-xs font-bold text-slate-950 shrink-0" style="background-color: ${t.color}">
+                                #${t.id}
+                            </span>
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5">
+                                    <span class="text-xs font-semibold text-slate-100 capitalize truncate">${t.class}</span>
+                                    ${isPred ? '<span class="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-mono">OCCLUDED</span>' : ''}
+                                </div>
+                                <div class="text-[10px] font-mono text-slate-500 truncate">
+                                    [${bx}, ${by}, ${bw}×${bh}] • ${t.age}f
+                                </div>
+                            </div>
+                        </div>
+                        <div class="text-right shrink-0">
+                            <span class="text-xs font-mono font-semibold text-emerald-400">${confPct}%</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // Main Real-Time Animation & Processing Loop
+        function mainLoop(now) {
+            // Calculate instantaneous & smoothed FPS
+            const dt = now - lastFrameTime;
+            lastFrameTime = now;
+            if (dt > 0) {
+                const currentFps = 1000 / dt;
+                fpsSmooth = fpsSmooth * 0.9 + currentFps * 0.1;
+                statFps.textContent = Math.round(fpsSmooth);
+            }
+
+            let frameDetections = [];
+
+            if (currentMode === 'simulation') {
+                const t0 = performance.now();
+                simulation.step();
+                const rawSimDetections = simulation.renderAndDetect(ctx, confidenceThreshold);
+                frameDetections = rawSimDetections.filter(d => passesClassFilter(d.class));
+                const simMs = performance.now() - t0;
+                statLatency.textContent = `${simMs.toFixed(1)} ms`;
+            } else {
+                // Draw current webcam or uploaded video frame onto canvas
+                if (sourceVideo.readyState >= 2) {
+                    if (outputCanvas.width !== sourceVideo.videoWidth && sourceVideo.videoWidth > 0) {
+                        outputCanvas.width = sourceVideo.videoWidth;
+                        outputCanvas.height = sourceVideo.videoHeight;
+                    }
+                    ctx.drawImage(sourceVideo, 0, 0, outputCanvas.width, outputCanvas.height);
+                    runNeuralDetection();
+                }
+                frameDetections = latestDetections;
+            }
+
+            // Update SORT Multi-Object Tracker with current frame detections
+            const activeTracks = tracker.update(frameDetections);
+
+            // Render Bounding Boxes, IDs, Trails & Velocity Vectors
+            drawTrackerOverlays(activeTracks);
+
+            // Update Live Telemetry Sidebar
+            syncSidebarRegistry(activeTracks, now);
+
+            requestAnimationFrame(mainLoop);
+        }
+
+        /**
+         * ============================================================================
+         * 5. INTERACTIVE UI EVENT LISTENERS
+         * ============================================================================
+         */
+        document.getElementById('btnSpawnCar').addEventListener('click', () => {
+            simulation.spawnEntity(Math.random() > 0.3 ? 'car' : 'truck');
+        });
+
+        document.getElementById('btnSpawnPerson').addEventListener('click', () => {
+            simulation.spawnEntity(Math.random() > 0.25 ? 'person' : 'bicycle');
+        });
+
+        document.getElementById('btnTogglePlay').addEventListener('click', (e) => {
+            simulation.paused = !simulation.paused;
+            e.currentTarget.innerHTML = simulation.paused
+                ? '<i class="fa-solid fa-play mr-1"></i>Resume'
+                : '<i class="fa-solid fa-pause mr-1"></i>Pause';
+        });
+
+        document.getElementById('btnVideoPlayPause').addEventListener('click', (e) => {
+            if (sourceVideo.paused) {
+                sourceVideo.play();
+                e.currentTarget.innerHTML = '<i class="fa-solid fa-pause mr-1"></i>Pause Video';
+            } else {
+                sourceVideo.pause();
+                e.currentTarget.innerHTML = '<i class="fa-solid fa-play mr-1"></i>Play Video';
+            }
+        });
+
+        document.getElementById('btnResetTracker').addEventListener('click', () => {
+            tracker.reset();
+            if (currentMode === 'simulation') {
+                simulation.initDefaultEntities();
+            }
+        });
+
+        // Hyperparameter Sliders
+        document.getElementById('confSlider').addEventListener('input', (e) => {
+            confidenceThreshold = parseFloat(e.target.value);
+            document.getElementById('confValDisplay').textContent = confidenceThreshold.toFixed(2);
+        });
+
+        document.getElementById('iouSlider').addEventListener('input', (e) => {
+            tracker.iouThreshold = parseFloat(e.target.value);
+            document.getElementById('iouValDisplay').textContent = tracker.iouThreshold.toFixed(2);
+        });
+
+        document.getElementById('maxAgeSlider').addEventListener('input', (e) => {
+            tracker.maxAge = parseInt(e.target.value, 10);
+            document.getElementById('maxAgeDisplay').textContent = tracker.maxAge;
+        });
+
+        // Class Filter Buttons
+        document.querySelectorAll('.class-filter-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                document.querySelectorAll('.class-filter-btn').forEach(b => {
+                    b.classList.remove('bg-cyan-600', 'text-white');
+                    b.classList.add('bg-slate-800', 'text-slate-400');
+                });
+                e.currentTarget.classList.remove('bg-slate-800', 'text-slate-400');
+                e.currentTarget.classList.add('bg-cyan-600', 'text-white');
+                activeClassFilter = e.currentTarget.getAttribute('data-filter');
+            });
+        });
+
+        // Start Real-Time Pipeline on Window Load
+        window.onload = function () {
+            requestAnimationFrame(mainLoop);
+        };
+    </script>
+</body>
+</html>
